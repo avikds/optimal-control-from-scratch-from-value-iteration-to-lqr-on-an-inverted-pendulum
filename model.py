@@ -754,3 +754,61 @@ def lqr_gains(A, B, Q, R, Q_final, horizon):
 
     return K, P
 
+# Step 12 - lqr_controller
+def lqr_controller(gains, u_max=None):
+    """Create a time-varying LQR feedback controller.
+
+    The controller calculates the torque using:
+
+        u = -gains[t] @ state
+
+    If u_max is specified, the torque is clipped to the range
+    [-u_max, u_max].
+
+    Args:
+        gains: Float array of shape (T, 1, n), containing one
+               feedback gain matrix per time step.
+        u_max: Optional maximum absolute torque. If None, the
+               control input is not limited.
+
+    Returns:
+        policy: A function policy(state, t) that returns the
+                control torque as a Python float.
+    """
+
+    # Convert the feedback gains into a floating-point NumPy array.
+    gains = np.asarray(gains, dtype=float)
+
+    # Validate the gain matrix dimensions.
+    if gains.ndim != 3 or gains.shape[1] != 1:
+        raise ValueError("gains must have shape (T, 1, n).")
+
+    # Validate the optional torque limit.
+    if u_max is not None and u_max < 0:
+        raise ValueError("u_max must be non-negative.")
+
+    def policy(state, t):
+        """Calculate the LQR control torque at time step t.
+
+        Args:
+            state: Current pendulum state as a one-dimensional array.
+            t: Current time step.
+
+        Returns:
+            Control torque as a Python float.
+        """
+
+        # Convert the current state into a floating-point array.
+        state = np.asarray(state, dtype=float)
+
+        # Calculate the control input using negative state feedback.
+        u = float((-gains[t] @ state).item())
+
+        # Apply the motor's torque limits when specified.
+        if u_max is not None:
+            u = float(np.clip(u, -u_max, u_max))
+
+        return u
+
+    return policy
+

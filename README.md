@@ -21,6 +21,7 @@ python scaffold.py
 - [x] **9.** fitted_value_iteration
 - [x] **10.** linearize
 - [x] **11.** lqr_gains
+- [x] **12.** lqr_controller
 
 ---
 
