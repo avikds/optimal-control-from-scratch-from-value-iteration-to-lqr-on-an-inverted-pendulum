@@ -130,3 +130,86 @@ def discretize(states, n_theta, n_omega, omega_max):
     # Return an integer NumPy array for a batch of states.
     return cell_indices.astype(int)
 
+# Step 3 - collect_transitions
+def collect_transitions(n_episodes, max_steps, rng):
+    """Collect transitions using random-torque pendulum simulations.
+
+    Each episode starts from a randomly sampled angle and angular
+    velocity. At every step, a random torque is selected and applied.
+
+    An episode terminates when the pendulum falls or reaches max_steps.
+
+    Args:
+        n_episodes: Number of simulation episodes.
+        max_steps: Maximum number of steps per episode.
+        rng: NumPy random Generator used for reproducible sampling.
+
+    Returns:
+        A tuple (S, A, R, S2), containing:
+
+            S:  Float array of shape (N, 2), states before each step.
+            A:  Integer array of shape (N,), action indices.
+            R:  Float array of shape (N,), rewards.
+            S2: Float array of shape (N, 2), states after each step.
+    """
+
+    # Store the collected transition data.
+    states = []
+    actions = []
+    rewards = []
+    next_states = []
+
+    # Run the requested number of episodes.
+    for _ in range(n_episodes):
+
+        # Sample the initial angle and angular velocity.
+        # Keep the random draws in the specified order.
+        state = np.array([
+            rng.uniform(-THETA_FAIL, THETA_FAIL),
+            rng.uniform(-2.0, 2.0)
+        ], dtype=float)
+
+        # Collect transitions for the current episode.
+        for _ in range(max_steps):
+
+            # Randomly select an action index.
+            action_index = int(rng.integers(len(TORQUES)))
+
+            # Retrieve the corresponding torque.
+            torque = TORQUES[action_index]
+
+            # Simulate one pendulum step.
+            next_state = pendulum_step(state, torque)
+
+            # Calculate the negative stage cost using the current state.
+            reward = -stage_cost(state, torque)
+
+            # Check whether the pendulum has fallen after this transition.
+            fallen = abs(next_state[0]) > THETA_FAIL
+
+            # Apply the additional penalty if the pendulum has fallen.
+            if fallen:
+                reward -= FALL_COST
+
+            # Record the current state, action, reward and next state.
+            states.append(state.copy())
+            actions.append(action_index)
+            rewards.append(reward)
+            next_states.append(next_state.copy())
+
+            # End the episode after recording the falling transition.
+            if fallen:
+                break
+
+            # Continue the episode from the new state.
+            state = next_state
+
+    # Convert the collected data into NumPy arrays.
+    # Reshape ensures that empty datasets also have the correct dimensions.
+    S = np.asarray(states, dtype=float).reshape(-1, 2)
+    A = np.asarray(actions, dtype=int)
+    R = np.asarray(rewards, dtype=float)
+    S2 = np.asarray(next_states, dtype=float).reshape(-1, 2)
+
+    return S, A, R, S2
+
