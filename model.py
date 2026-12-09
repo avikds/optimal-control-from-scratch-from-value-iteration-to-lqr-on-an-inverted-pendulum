@@ -449,3 +449,50 @@ def run_policy(policy, s0, max_steps):
     # Return the number of applied torques and the total cost.
     return int(steps), float(total_cost)
 
+# Step 7 - value_features
+def value_features(states):
+    """Generate feature vectors for the fitted value function.
+
+    Each pendulum state (theta, omega) is represented by four features:
+        (1, theta^2, theta * omega, omega^2).
+
+    Args:
+        states: Array-like of shape (N, 2), containing
+                (theta, omega) for each state.
+                A single state can also be provided with shape (2,).
+
+    Returns:
+        Float NumPy array of shape (N, 4), containing one
+        feature vector per state.
+
+        A single input state returns an array of shape (1, 4).
+    """
+
+    # Convert the input into a floating-point NumPy array.
+    states = np.asarray(states, dtype=float)
+
+    # Handle a single state by converting it into a batch of one.
+    if states.ndim == 1:
+        if states.shape != (2,):
+            raise ValueError("A single state must have shape (2,).")
+
+        states = states[np.newaxis, :]
+
+    # Validate the shape of the batch.
+    elif states.ndim != 2 or states.shape[1] != 2:
+        raise ValueError("States must have shape (2,) or (N, 2).")
+
+    # Extract the angle and angular velocity.
+    theta = states[:, 0]
+    omega = states[:, 1]
+
+    # Construct the four features in the required order.
+    features = np.column_stack((
+        np.ones(len(states)),
+        theta ** 2,
+        theta * omega,
+        omega ** 2
+    ))
+
+    return features
+
