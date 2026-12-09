@@ -496,3 +496,74 @@ def value_features(states):
 
     return features
 
+# Step 8 - lookahead_q
+def lookahead_q(states, w, gamma):
+    """Calculate one-step Bellman action values for continuous pendulum states.
+
+    For each state and available torque, calculate the negative stage
+    cost plus either the discounted value of the next state or the
+    falling penalty if the next state has fallen.
+
+    Args:
+        states: Array-like of shape (N, 2), containing pendulum states
+                (theta, omega). A single state of shape (2,) is also
+                accepted and treated as a batch of one.
+        w: Weight vector of shape (4,) for the linear value function.
+        gamma: Discount factor applied to the estimated next-state value.
+
+    Returns:
+        Q: Float NumPy array of shape (N, len(TORQUES)), containing
+           the action value for every state and available torque.
+    """
+
+    # Convert the inputs into floating-point NumPy arrays.
+    states = np.asarray(states, dtype=float)
+    w = np.asarray(w, dtype=float)
+
+    # Treat a single state as a batch containing one state.
+    if states.ndim == 1:
+        if states.shape != (2,):
+            raise ValueError("A single state must have shape (2,).")
+
+        states = states[np.newaxis, :]
+
+    elif states.ndim != 2 or states.shape[1] != 2:
+        raise ValueError("States must have shape (N, 2).")
+
+    # Initialize the action-value matrix.
+    n_samples = states.shape[0]
+    n_actions = len(TORQUES)
+
+    Q = np.zeros((n_samples, n_actions), dtype=float)
+
+    # Evaluate every state under every available torque.
+    for i, state in enumerate(states):
+
+        for a, torque in enumerate(TORQUES):
+
+            # Simulate one step using the selected torque.
+            next_state = pendulum_step(state, torque)
+
+            # Calculate the negative stage cost using the current state.
+            immediate_reward = -stage_cost(state, torque)
+
+            # Check whether the resulting next state has fallen.
+            fallen = abs(next_state[0]) > THETA_FAIL
+
+            if fallen:
+                # A fallen next state receives the falling penalty
+                # and contributes no future value.
+                continuation_value = -FALL_COST
+
+            else:
+                # Estimate the next-state value using the feature representation.
+                next_features = value_features(next_state)
+
+                # Calculate the discounted continuation value.
+                continuation_value = gamma * float(next_features[0] @ w)
+
+            # Combine the immediate reward and continuation value.
+            Q[i, a] = immediate_reward + continuation_value
+
+    return Q
+
