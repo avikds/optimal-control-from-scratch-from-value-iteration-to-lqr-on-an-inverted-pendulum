@@ -812,3 +812,133 @@ def lqr_controller(gains, u_max=None):
 
     return policy
 
+# Step 13 - KalmanFilter
+class KalmanFilter:
+    """Gaussian belief (x, Sigma) for a linear dynamical system.
+
+    The system is modeled as:
+
+        x[t+1] = A @ x[t] + B @ u[t] + w[t]
+        y[t]   = C @ x[t] + v[t]
+
+    where:
+        w[t] is process noise with covariance W.
+        v[t] is measurement noise with covariance V.
+
+    The filter maintains:
+        x: Estimated state vector of shape (n,).
+        Sigma: State covariance matrix of shape (n, n).
+    """
+
+    def __init__(self, A, B, C, W, V, x0, Sigma0):
+        """Initialize the Kalman Filter.
+
+        Args:
+            A: State transition matrix of shape (n, n).
+            B: Control input matrix of shape (n, m).
+            C: Measurement matrix of shape (p, n).
+            W: Process noise covariance matrix of shape (n, n).
+            V: Measurement noise covariance matrix of shape (p, p).
+            x0: Initial state estimate of shape (n,).
+            Sigma0: Initial state covariance matrix of shape (n, n).
+        """
+
+        # Store independent floating-point copies of all input matrices.
+        # This prevents modifications to the original input arrays.
+        self.A = np.array(A, dtype=float, copy=True)
+        self.B = np.array(B, dtype=float, copy=True)
+        self.C = np.array(C, dtype=float, copy=True)
+        self.W = np.array(W, dtype=float, copy=True)
+        self.V = np.array(V, dtype=float, copy=True)
+
+        # Initialize the state estimate and covariance.
+        self.x = np.array(x0, dtype=float, copy=True)
+        self.Sigma = np.array(Sigma0, dtype=float, copy=True)
+
+    def predict(self, u):
+        """Predict the next state and covariance using the applied input.
+
+        State prediction:
+            x <- A @ x + B @ u
+
+        Covariance prediction:
+            Sigma <- A @ Sigma @ A.T + W
+
+        Args:
+            u: Applied control input. A scalar for a single input
+               or an array of shape (m,) for multiple inputs.
+
+        Returns:
+            Updated state estimate as a NumPy array of shape (n,).
+        """
+
+        # Convert the control input into a floating-point array.
+        u = np.asarray(u, dtype=float)
+
+        # Support scalar inputs when the system has one control input.
+        if u.ndim == 0:
+            u = u.reshape(1)
+
+        # Predict the next state using the linear dynamics model.
+        self.x = self.A @ self.x + self.B @ u
+
+        # Predict the next-state covariance.
+        self.Sigma = (
+            self.A @ self.Sigma @ self.A.T
+            + self.W
+        )
+
+        return self.x
+
+    def update(self, y):
+        """Correct the predicted state using a sensor measurement.
+
+        Kalman gain:
+            K = Sigma @ C.T @ inv(C @ Sigma @ C.T + V)
+
+        State correction:
+            x <- x + K @ (y - C @ x)
+
+        Covariance correction:
+            Sigma <- (I - K @ C) @ Sigma
+
+        Args:
+            y: Sensor measurement, a scalar for one measurement
+               or an array of shape (p,) for multiple measurements.
+
+        Returns:
+            Updated state estimate as a NumPy array of shape (n,).
+        """
+
+        # Convert the measurement into a floating-point array.
+        # A scalar measurement becomes a one-element vector.
+        y = np.asarray(y, dtype=float).reshape(-1)
+
+        # Calculate the measurement innovation covariance.
+        S = (
+            self.C @ self.Sigma @ self.C.T
+            + self.V
+        )
+
+        # Calculate the Kalman gain using a linear solve instead
+        # of explicitly computing the matrix inverse.
+        K = np.linalg.solve(
+            S.T,
+            (self.Sigma @ self.C.T).T
+        ).T
+
+        # Calculate the measurement residual (innovation).
+        innovation = y - self.C @ self.x
+
+        # Correct the predicted state estimate.
+        self.x = self.x + K @ innovation
+
+        # Correct the covariance using the specified update equation.
+        I = np.eye(self.A.shape[0])
+
+        self.Sigma = (
+            (I - K @ self.C) @ self.Sigma
+        )
+
+        return self.x
+
