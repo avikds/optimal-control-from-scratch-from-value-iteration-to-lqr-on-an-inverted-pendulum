@@ -942,3 +942,132 @@ class KalmanFilter:
 
         return self.x
 
+# Step 14 - run_lqg
+def run_lqg(controller, kf, s0, n_steps, rng, use_filter=True):
+    """Simulate an inverted pendulum with process and measurement noise.
+
+    The controller acts either on the Kalman-filtered state estimate
+    or directly on the noisy sensor measurements.
+
+    The true pendulum state is affected by process noise, while the
+    sensor measurements are affected by measurement noise.
+
+    Args:
+        controller: Callable controller(estimate, t) that returns
+                    a scalar torque.
+        kf: Initialized KalmanFilter instance containing the system
+            matrices and noise covariance matrices.
+        s0: True initial pendulum state, an array-like object of shape (2,).
+        n_steps: Maximum number of simulation steps.
+        rng: NumPy random Generator used for reproducible noise sampling.
+        use_filter: If True, use the Kalman-filtered state estimate.
+                    If False, use the raw sensor measurement.
+
+    Returns:
+        steps: Python integer representing the number of torques applied.
+        cost: Python float representing the total accumulated stage cost.
+        est_error: Python float representing the mean squared state
+                   estimation error over all applied steps. Returns
+                   0.0 if no steps are performed.
+    """
+
+    # Initialize the true pendulum state without modifying s0.
+    state = np.array(s0, dtype=float, copy=True)
+
+    # Initialize the accumulated cost and estimation error.
+    total_cost = 0.0
+    total_est_error = 0.0
+    steps = 0
+
+    # Determine the state and measurement dimensions.
+    n = state.size
+    p = kf.C.shape[0]
+
+    # Calculate the standard deviations from the diagonal
+    # noise covariance matrices.
+    measurement_std = np.sqrt(np.diag(kf.V))
+    process_std = np.sqrt(np.diag(kf.W))
+
+    # Run the noisy pendulum simulation.
+    for t in range(n_steps):
+
+        # Stop if the true pendulum state has already fallen.
+        if abs(state[0]) > THETA_FAIL:
+            break
+
+        # --------------------------------------------------
+        # 1. Generate a noisy sensor measurement.
+        # --------------------------------------------------
+
+        # Measurement noise is sampled first, as required
+        # for reproducible random-number generation.
+        measurement_noise = (
+            measurement_std * rng.standard_normal(p)
+        )
+
+        # Generate the sensor reading.
+        y = kf.C @ state + measurement_noise
+
+        # --------------------------------------------------
+        # 2. Estimate the current state.
+        # --------------------------------------------------
+
+        if use_filter:
+            # Correct the Kalman Filter using the measurement.
+            estimate = kf.update(y)
+        else:
+            # Use the raw sensor measurement without filtering.
+            estimate = y
+
+        # --------------------------------------------------
+        # 3. Calculate the squared estimation error.
+        # --------------------------------------------------
+
+        estimation_error = np.sum((estimate - state) ** 2)
+
+        total_est_error += estimation_error
+
+        # --------------------------------------------------
+        # 4. Obtain the control torque.
+        # --------------------------------------------------
+
+        # The controller acts on the estimated state,
+        # never directly on the true state.
+        u = float(controller(estimate, t))
+
+        # Accumulate the stage cost using the true state.
+        total_cost += stage_cost(state, u)
+
+        # --------------------------------------------------
+        # 5. Advance the true pendulum with process noise.
+        # --------------------------------------------------
+
+        # Sample process noise after measurement noise.
+        process_noise = (
+            process_std * rng.standard_normal(n)
+        )
+
+        # Apply the torque and add the process disturbance.
+        state = pendulum_step(state, u) + process_noise
+
+        # Count the applied control action, including
+        # the action that may cause the pendulum to fall.
+        steps += 1
+
+        # --------------------------------------------------
+        # 6. Predict the next state using the Kalman Filter.
+        # --------------------------------------------------
+
+        if use_filter:
+            # Predict using the same control input applied
+            # to the true pendulum.
+            kf.predict(u)
+
+    # Calculate the mean squared estimation error.
+    if steps > 0:
+        est_error = total_est_error / steps
+    else:
+        est_error = 0.0
+
+    return int(steps), float(total_cost), float(est_error)
+
