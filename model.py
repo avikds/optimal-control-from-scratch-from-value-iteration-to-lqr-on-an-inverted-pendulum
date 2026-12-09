@@ -567,3 +567,53 @@ def lookahead_q(states, w, gamma):
 
     return Q
 
+# Step 9 - fitted_value_iteration
+def fitted_value_iteration(states, gamma, n_iters):
+    """Learn value-function weights using fitted value iteration.
+
+    The continuous-state value function is approximated as:
+
+        V(s) = value_features(s) @ w
+
+    Each iteration performs a Bellman backup to generate target
+    values, followed by least-squares regression to update the
+    weight vector.
+
+    Args:
+        states: Float array of shape (N, 2), containing sampled
+                pendulum states. None of the states has fallen.
+        gamma: Discount factor.
+        n_iters: Number of fitted value iteration iterations.
+
+    Returns:
+        w: Float NumPy array of shape (4,), containing the
+           learned value-function weights.
+    """
+
+    # Convert the sampled states into a floating-point NumPy array.
+    states = np.asarray(states, dtype=float)
+
+    # Calculate the feature matrix once.
+    # Each row represents the features of one sampled state.
+    Phi = value_features(states)
+
+    # Initialize the value-function weights to zero.
+    w = np.zeros(4, dtype=float)
+
+    # Repeat Bellman backup and least-squares fitting.
+    for _ in range(n_iters):
+
+        # Calculate action values for all sampled states
+        # using the current value-function weights.
+        Q = lookahead_q(states, w, gamma)
+
+        # Create Bellman targets by selecting the best action
+        # value for each sampled state.
+        y = np.max(Q, axis=1)
+
+        # Update the weights using least-squares regression.
+        # This minimizes ||Phi @ w - y||^2.
+        w = np.linalg.lstsq(Phi, y, rcond=None)[0]
+
+    return w
+
