@@ -213,3 +213,118 @@ def collect_transitions(n_episodes, max_steps, rng):
 
     return S, A, R, S2
 
+# Step 4 - estimate_model
+def estimate_model(s_idx, a_idx, rewards, s2_idx, n_states, n_actions):
+    """Estimate a finite Markov Decision Process from recorded transitions.
+
+    Transition probabilities are estimated by counting observed
+    transitions, and rewards are estimated by averaging the recorded
+    rewards for each state-action pair.
+
+    Unvisited state-action pairs are assumed to transition to the
+    fallen state with probability 1 and receive a reward of -FALL_COST.
+
+    The fallen state is absorbing and terminal, meaning every action
+    from that state leads back to itself with zero reward.
+
+    Args:
+        s_idx: Integer array of shape (N,) containing current state indices.
+        a_idx: Integer array of shape (N,) containing action indices.
+        rewards: Float array of shape (N,) containing observed rewards.
+        s2_idx: Integer array of shape (N,) containing next-state indices.
+        n_states: Total number of states, including the fallen state.
+        n_actions: Number of available actions.
+
+    Returns:
+        P: Transition probability array of shape
+           (n_states, n_actions, n_states).
+
+        R: Average reward array of shape
+           (n_states, n_actions).
+    """
+
+    # Convert inputs into NumPy arrays with appropriate data types.
+    s_idx = np.asarray(s_idx, dtype=int)
+    a_idx = np.asarray(a_idx, dtype=int)
+    rewards = np.asarray(rewards, dtype=float)
+    s2_idx = np.asarray(s2_idx, dtype=int)
+
+    # Identify the last state as the fallen (terminal) state.
+    fallen_state = n_states - 1
+
+    # Initialize transition probabilities.
+    # Every state-action pair initially leads to the fallen state.
+    P = np.zeros((n_states, n_actions, n_states), dtype=float)
+    P[:, :, fallen_state] = 1.0
+
+    # Initialize rewards.
+    # Unvisited state-action pairs receive the falling penalty.
+    R = np.full((n_states, n_actions), -FALL_COST, dtype=float)
+
+    # Initialize visit counts, accumulated rewards, and transition counts.
+    visit_counts = np.zeros((n_states, n_actions), dtype=int)
+
+    reward_sums = np.zeros((n_states, n_actions), dtype=float)
+
+    transition_counts = np.zeros(
+        (n_states, n_actions, n_states),
+        dtype=float
+    )
+
+    # Ignore all recorded transitions originating from the fallen state.
+    # The fallen state must remain terminal regardless of the observed data.
+    valid = s_idx != fallen_state
+
+    s_valid = s_idx[valid]
+    a_valid = a_idx[valid]
+    r_valid = rewards[valid]
+    s2_valid = s2_idx[valid]
+
+    # Count visits to each state-action pair.
+    np.add.at(
+        visit_counts,
+        (s_valid, a_valid),
+        1
+    )
+
+    # Accumulate rewards for each state-action pair.
+    np.add.at(
+        reward_sums,
+        (s_valid, a_valid),
+        r_valid
+    )
+
+    # Count transitions from each current state-action pair
+    # to the corresponding next state.
+    np.add.at(
+        transition_counts,
+        (s_valid, a_valid, s2_valid),
+        1
+    )
+
+    # Identify state-action pairs that have been visited.
+    visited = visit_counts > 0
+
+    # Estimate transition probabilities from observed frequencies.
+    # Replace the default falling transition for visited pairs.
+    P[visited] = (
+        transition_counts[visited]
+        / visit_counts[visited][:, np.newaxis]
+    )
+
+    # Calculate average rewards for visited state-action pairs.
+    R[visited] = (
+        reward_sums[visited]
+        / visit_counts[visited]
+    )
+
+    # Enforce the absorbing terminal-state condition.
+    # Every action from the fallen state returns to the fallen state.
+    P[fallen_state, :, :] = 0.0
+    P[fallen_state, :, fallen_state] = 1.0
+
+    # The fallen state always has zero reward.
+    R[fallen_state, :] = 0.0
+
+    return P, R
+
