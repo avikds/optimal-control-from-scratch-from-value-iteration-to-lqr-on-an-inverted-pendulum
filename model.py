@@ -617,3 +617,140 @@ def fitted_value_iteration(states, gamma, n_iters):
 
     return w
 
+# Step 10 - linearize
+def linearize(f, s0, u0, eps=1e-5):
+    """Calculate the Jacobian matrices of a dynamics function using
+    central finite differences.
+
+    The dynamics function is approximated around the operating point
+    (s0, u0) as a linear system:
+
+        s_next ≈ f(s0, u0) + A (s - s0) + B (u - u0)
+
+    Args:
+        f: Dynamics function f(state, u) returning the next state.
+        s0: Operating-point state, an array-like object of shape (n,).
+        u0: Operating-point control input, a scalar.
+        eps: Small perturbation used for central finite differences.
+
+    Returns:
+        A: State Jacobian of shape (n, n).
+        B: Control-input Jacobian of shape (n, 1).
+    """
+
+    # Convert the operating-point state into a floating-point array.
+    # Copy it to ensure that the original input is never modified.
+    s0 = np.array(s0, dtype=float, copy=True)
+
+    # Convert the operating-point control input into a scalar.
+    u0 = float(u0)
+
+    # Determine the state dimension.
+    n = s0.size
+
+    # Initialize the Jacobian matrices.
+    A = np.zeros((n, n), dtype=float)
+    B = np.zeros((n, 1), dtype=float)
+
+    # Calculate the Jacobian with respect to the state.
+    # Perturb each state component independently.
+    for j in range(n):
+
+        # Create positively and negatively perturbed states.
+        s_plus = s0.copy()
+        s_minus = s0.copy()
+
+        s_plus[j] += eps
+        s_minus[j] -= eps
+
+        # Evaluate the dynamics at both perturbed states.
+        f_plus = np.asarray(f(s_plus, u0), dtype=float)
+        f_minus = np.asarray(f(s_minus, u0), dtype=float)
+
+        # Calculate the central finite difference for column j.
+        A[:, j] = (f_plus - f_minus) / (2.0 * eps)
+
+    # Calculate the Jacobian with respect to the control input.
+    # Evaluate the dynamics at positively and negatively perturbed inputs.
+    f_u_plus = np.asarray(f(s0.copy(), u0 + eps), dtype=float)
+    f_u_minus = np.asarray(f(s0.copy(), u0 - eps), dtype=float)
+
+    # Calculate the control-input derivative.
+    B[:, 0] = (f_u_plus - f_u_minus) / (2.0 * eps)
+
+    return A, B
+
+# Step 11 - lqr_gains
+def lqr_gains(A, B, Q, R, Q_final, horizon):
+    """Calculate finite-horizon LQR feedback gains using the
+    backward Riccati recursion.
+
+    The linear system is described by:
+
+        x[t+1] = A @ x[t] + B @ u[t]
+
+    The objective is to minimize the quadratic cost:
+
+        sum(x[t].T @ Q @ x[t] + u[t].T @ R @ u[t])
+        + x[T].T @ Q_final @ x[T]
+
+    The optimal control law is:
+
+        u[t] = -K[t] @ x[t]
+
+    Args:
+        A: State transition matrix of shape (n, n).
+        B: Control input matrix of shape (n, m).
+        Q: State cost matrix of shape (n, n).
+        R: Control cost matrix of shape (m, m).
+        Q_final: Terminal cost matrix of shape (n, n).
+        horizon: Number of control steps.
+
+    Returns:
+        K: Feedback gain array of shape (horizon, m, n).
+        P: Cost-to-go array of shape (horizon + 1, n, n).
+    """
+
+    # Convert all input matrices into floating-point NumPy arrays.
+    A = np.asarray(A, dtype=float)
+    B = np.asarray(B, dtype=float)
+    Q = np.asarray(Q, dtype=float)
+    R = np.asarray(R, dtype=float)
+    Q_final = np.asarray(Q_final, dtype=float)
+
+    # Determine the dimensions of the state and control spaces.
+    n = A.shape[0]
+    m = B.shape[1]
+
+    # Initialize the feedback gain matrices.
+    K = np.zeros((horizon, m, n), dtype=float)
+
+    # Initialize the cost-to-go matrices.
+    P = np.zeros((horizon + 1, n, n), dtype=float)
+
+    # Set the terminal cost matrix.
+    P[horizon] = Q_final
+
+    # Perform the backward Riccati recursion.
+    for t in range(horizon - 1, -1, -1):
+
+        # Retrieve the cost-to-go matrix from the next time step.
+        P_next = P[t + 1]
+
+        # Calculate the control Hessian:
+        # H = R + B.T @ P_next @ B
+        H = R + B.T @ P_next @ B
+
+        # Calculate the right-hand side for the optimal feedback gain.
+        # G = B.T @ P_next @ A
+        G = B.T @ P_next @ A
+
+        # Solve the linear system to obtain the feedback gain.
+        # This is numerically preferable to explicitly computing H inverse.
+        K[t] = np.linalg.solve(H, G)
+
+        # Update the cost-to-go matrix using the Riccati recursion.
+        P[t] = Q + A.T @ P_next @ (A - B @ K[t])
+
+    return K, P
+
