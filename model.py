@@ -397,3 +397,55 @@ def value_iteration(P, R, gamma, tol=1e-6):
 
     return V, policy
 
+# Step 6 - run_policy
+def run_policy(policy, s0, max_steps):
+    """Evaluate a controller by running it in the pendulum simulator.
+
+    The controller receives the current state and time step and
+    returns the torque to apply.
+
+    The simulation terminates when the pendulum falls or when
+    max_steps torque applications have been completed.
+
+    Args:
+        policy: Callable policy(state, t) returning a scalar torque.
+        s0: Initial pendulum state, an array-like object of shape (2,).
+        max_steps: Maximum number of simulation steps.
+
+    Returns:
+        steps: Python integer representing the number of torques applied.
+        cost: Python float representing the accumulated stage cost.
+    """
+
+    # Create a floating-point copy of the initial state.
+    # This ensures that the original s0 is never modified.
+    state = np.array(s0, dtype=float, copy=True)
+
+    # Initialize the total accumulated cost and step counter.
+    total_cost = 0.0
+    steps = 0
+
+    # Run the controller for at most max_steps iterations.
+    for t in range(max_steps):
+
+        # Stop if the pendulum has already fallen.
+        if abs(state[0]) > THETA_FAIL:
+            break
+
+        # Obtain the torque from the controller.
+        # Pass a copy to prevent accidental modification of the state.
+        u = float(policy(state.copy(), t))
+
+        # Accumulate the stage cost using the state before the step.
+        total_cost += stage_cost(state, u)
+
+        # Advance the pendulum by one simulation step.
+        state = pendulum_step(state, u)
+
+        # Count the torque application, including the step that
+        # causes the pendulum to fall.
+        steps += 1
+
+    # Return the number of applied torques and the total cost.
+    return int(steps), float(total_cost)
+
