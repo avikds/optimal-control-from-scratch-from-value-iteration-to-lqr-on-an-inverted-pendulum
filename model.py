@@ -328,3 +328,72 @@ def estimate_model(s_idx, a_idx, rewards, s2_idx, n_states, n_actions):
 
     return P, R
 
+# Step 5 - value_iteration
+def value_iteration(P, R, gamma, tol=1e-6):
+    """Solve a finite MDP using synchronous value iteration.
+
+    Starting with V = 0, repeatedly apply the Bellman optimality
+    update until the largest absolute change in a sweep is below tol.
+
+    All states are updated using the values from the previous sweep.
+
+    Args:
+        P: Transition probability array of shape
+           (n_states, n_actions, n_states).
+        R: Expected reward array of shape (n_states, n_actions).
+        gamma: Discount factor satisfying 0 <= gamma < 1.
+        tol: Convergence tolerance for the maximum absolute
+             change in state values.
+
+    Returns:
+        V: Optimal value array of shape (n_states,).
+        policy: Integer array of shape (n_states,), containing the
+                greedy action for each state. Ties are resolved
+                by selecting the lowest action index.
+    """
+
+    # Convert inputs into floating-point NumPy arrays.
+    P = np.asarray(P, dtype=float)
+    R = np.asarray(R, dtype=float)
+
+    # Determine the number of states.
+    n_states = R.shape[0]
+
+    # Initialize the value function to zero for every state.
+    V = np.zeros(n_states, dtype=float)
+
+    # Perform synchronous value iteration.
+    while True:
+
+        # Calculate action values using the previous value function.
+        # Q[s, a] = R[s, a] + gamma * sum(P[s, a, s2] * V[s2])
+        Q = R + gamma * np.sum(
+            P * V[np.newaxis, np.newaxis, :],
+            axis=2
+        )
+
+        # Update every state using the maximum action value.
+        V_new = np.max(Q, axis=1)
+
+        # Measure the largest absolute change during this sweep.
+        delta = np.max(np.abs(V_new - V))
+
+        # Replace the old value function with the new one.
+        V = V_new
+
+        # Stop when the convergence tolerance is satisfied.
+        if delta < tol:
+            break
+
+    # Recalculate action values using the final converged values.
+    Q = R + gamma * np.sum(
+        P * V[np.newaxis, np.newaxis, :],
+        axis=2
+    )
+
+    # Extract the greedy policy.
+    # np.argmax selects the lowest action index when values are tied.
+    policy = np.argmax(Q, axis=1).astype(int)
+
+    return V, policy
+
